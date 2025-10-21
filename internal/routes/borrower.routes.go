@@ -23,5 +23,6 @@ func RegisterBorrowerRoutes(r *gin.RouterGroup) {
 	{
 		userRoutes.POST("/request", controllers.RequestLoan) // Borrower creates loan request
 		userRoutes.GET("/loans", controllers.GetLoans) // Borrower creates loan request
+		// userRoutes.POST("/payEMI", controllers.PayEMI) // Borrower creates loan request
 	}
 }

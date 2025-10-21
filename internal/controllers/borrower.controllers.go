@@ -118,3 +118,63 @@ func GetLoans(c *gin.Context) {
 
 	c.JSON(http.StatusOK, loans)
 }
+
+func PayEMI(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// Get EMI ID from URL
+		emiID := c.Param("emi_id")
+
+		var emi models.EMI
+		if err := db.Preload("Payments").First(&emi, emiID).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "EMI not found"})
+			return
+		}
+
+		// Check if EMI is already paid
+		if emi.Status == "paid" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "EMI is already paid"})
+			return
+		}
+
+		// Update EMI
+		now := time.Now()
+		emi.Status = "paid"
+		emi.PaidDate = &now
+
+		if err := db.Save(&emi).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update EMI"})
+			return
+		}
+
+		// Create Payment record
+		payment := models.Payment{
+			EMIID:       emi.ID,
+			AmountPaid:  emi.TotalAmount,
+			PaymentDate: now,
+			PaymentMode: "Cash",
+			Remarks:     "Paid via cash",
+		}
+
+		if err := db.Create(&payment).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create payment"})
+			return
+		}
+
+		// Update Loan remaining principal
+		var loan models.Loan
+		if err := db.First(&loan, emi.LoanID).Error; err == nil {
+			loan.RemainingPrincipal -= emi.PrincipalComponent
+			if loan.RemainingPrincipal < 0 {
+				loan.RemainingPrincipal = 0
+			}
+			db.Save(&loan)
+		}
+
+		c.JSON(http.StatusOK, gin.H{
+			"message": "EMI paid successfully",
+			"emi":     emi,
+			"payment": payment,
+			"loan":    loan,
+		})
+	}
+}
